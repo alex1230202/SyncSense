@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncSense · OFDM 定位实验</title>
+<style>
+body{font:16px/1.65 system-ui;background:#eff4f6;color:#142e43;margin:auto;max-width:960px;padding:4vw}
+h1{font-size:clamp(26px,4vw,42px);line-height:1.18;letter-spacing:-1px;margin:.4em 0}
+small{color:#00786e;font-weight:700;letter-spacing:2px}
+section{background:white;border:1px solid #dce5e9;border-radius:15px;padding:20px;margin:18px 0}
+select{font:inherit;border:1px solid #c5d6df;border-radius:7px;padding:6px;background:white;color:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px}
+b{color:#c54721}strong{color:#00786e}input{width:100%;accent-color:#00786e}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:8px 2px;border-bottom:1px solid #edf1f2}td:first-child,th:first-child{text-align:left}
+p{color:#496373}svg{width:100%}
+</style>
+<small>SYNCSENSE　 /　 OFDM + TDOA</small>
+<h1>通信正常，位置为什么偏了？</h1>
+<p>切换场景，拖动滑块，比较同一帧的两种定位结果。数据来自固定种子的离线仿真。</p>
+<select id="scene" aria-label="场景"><option value="clock50">单站 +50 ns</option><option value="clock10">单站 +10 ns</option><option value="clean">理想时钟</option><option value="echo">双径</option><option value="nlos">单站绕行</option><option value="mixed">复合误差</option><option>PTP</option></select>
+<select id="band" aria-label="带宽"><option>10 MHz</option><option selected>20 MHz</option><option>40 MHz</option></select>
+<section class="grid"><div><svg id="map" viewBox="-6 -6 92 72"></svg>
+<center>◆ 真值　<b>● LS</b>　<strong>○ 鲁棒估计</strong></center></div>
+<div><small id="label"></small><input aria-label="样本" id="index" type="range" min="0" value="0">
+<div id="sample"></div><table><thead><tr><th>误差 / m</th><th>本帧</th><th>P50</th><th>P95</th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="caption"></p></div></section>
+<section><small>实验解读</small><h2 id="lead"></h2><p id="note"></p>
+<p>6 站位于 80 m × 60 m 区域边界。右下角为 RX1。位置解限制在区域内。BER 按六个接收机的比特判决合计。仅时间戳偏差在解调后注入，收发机已知 FFT 窗口。</p></section>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id)
+const scene=el('scene'),band=el('band'),slider=el('index')
+function draw(){
+ const s=scene.value,ptp=s==='PTP'
+ if(ptp)band.selectedIndex=1
+ band.disabled=ptp
+ const rows=data.filter(r=>r[0]===s&&r[1]===parseInt(band.value))
+ slider.max=rows.length/2-1
+ const i=+slider.value,a=rows[2*i],b=rows[2*i+1]
+ el('label').textContent=ptp?'PTP · '+(60+i/2)+' s':'SEED · '+(1001+i)
+ el('sample').textContent='RX1 时钟 '+a[9].toFixed(2)+' ns　误码 '+a[8]+' / 9216'
+ const dot=(x,y,c,r,fill=c)=>'<circle cx="'+x+'" cy="'+(60-y)+'" r="'+r+'" stroke="'+c+'" fill="'+fill+'" stroke-width=".48"/>'
+ el('map').innerHTML='<rect width="80" height="60" fill="#edf5f7"/>'+[0,40,80].flatMap(x=>[0,60].map(y=>dot(x,y,'#688493',1))).join('')+
+ [a,b].map((r,j)=>'<line x1="'+a[3]+'" y1="'+(60-a[4])+'" x2="'+r[5]+'" y2="'+(60-r[6])+'" stroke="'+(j?'#00786e':'#c54721')+'" stroke-width=".4"/>').join('')+
+ '<path d="M0 -2 L2 0 0 2 -2 0Z" transform="translate('+a[3]+' '+(60-a[4])+')" fill="#142e43"/>'+dot(a[5],a[6],'#c54721',.85)+dot(b[5],b[6],'#00786e',2.4,'none')
+ el('metrics').innerHTML=[a,b].map(r=>{
+ const v=rows.filter(t=>t[2]===r[2]).map(t=>t[7]).sort((x,y)=>x-y)
+ function q(p){const k=p*(v.length-1),l=Math.floor(k);return v[l]+(k-l)*(v[l+1]-v[l])}
+ return '<tr><td>'+r[2]+'</td>'+[r[7],q(.5),q(.95)].map(x=>'<td>'+x.toFixed(3)+'</td>').join('')+'</tr>'}).join('')
+ el('caption').textContent=(ptp?'200 个时刻':'120 个位置')+' · 汇总 BER '+(rows.reduce((n,r)=>n+r[8],0)/(rows.length*9216)).toExponential(2)
+ el('lead').textContent=ptp?'同步报文中断时会怎样？':'先看中位数，再看最差的 5%'
+ el('note').textContent=ptp?'80 至 100 秒间同步报文中断，振荡器漂移在 80 秒增加 6 ppm。拖到 99.5 秒，观察 LS 估计如何触及场地边界。':'在 20 MHz 下切换理想时钟与单站 +50 ns。时间戳改变了定位所用的到达时间差。鲁棒估计能压低多数位置的误差，仍有一部分位置误差更大。'
+}
+document.oninput=draw;draw()
+</script></html>
